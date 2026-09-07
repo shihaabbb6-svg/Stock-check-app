@@ -500,7 +500,7 @@
       <div class="audit-sub">Review products whose Shopify status does not match NetSuite stock.</div>
     </div>
     <div class="audit-tabs">
-      <button class="audit-tab active" id="tabActiveOos" data-audit="active-oos">Active on Shopify, no stock <span class="audit-count" id="countActiveOos">0</span></button>
+      <button class="audit-tab active" id="tabActiveOos" data-audit="active-oos">Active on Shopify, stock ≤ 5 <span class="audit-count" id="countActiveOos">0</span></button>
       <button class="audit-tab" id="tabDraftStock" data-audit="draft-stock">Draft on Shopify, in stock <span class="audit-count" id="countDraftStock">0</span></button>
     </div>
     <div class="audit-body" id="auditBody"></div>
@@ -544,7 +544,7 @@
 
   // Increment this whenever the import logic changes.
   // This prevents old, incorrectly parsed browser data from surviving a new deployment.
-  const DATA_SCHEMA_VERSION = '7-homegarden-ui-filter';
+  const DATA_SCHEMA_VERSION = '8-audit-shopify-qty-low-stock';
 
   const state = {
     inventory: {},      // upperSku -> {sku, desc, onHand}
@@ -881,7 +881,14 @@
       const sku = String(r['Variant SKU']||'').trim();
       if(!sku) return;
       const combo = parseComboString(sku);
-      out.push({ sku, title: title || handle || sku, handle: handle || lastHandle, status, combo });
+
+      // Shopify's standard product CSV uses "Variant Inventory Qty".
+      // Keep a few fallbacks so older/custom exports still work.
+      const shopQtyRaw = r['Variant Inventory Qty'] ?? r['Inventory Quantity'] ?? r['Available'] ?? '';
+      const shopQtyNum = Number(String(shopQtyRaw).replace(/,/g,'').trim());
+      const shopifyQty = Number.isFinite(shopQtyNum) ? shopQtyNum : null;
+
+      out.push({ sku, title: title || handle || sku, handle: handle || lastHandle, status, combo, shopifyQty });
     });
     return out;
   }
@@ -1053,7 +1060,13 @@
       if(summary.anyUnknown) return;
 
       const isInStock = summary.allOk;
-      if(status === 'active' && !isInStock){
+
+      // Low-stock audit: flag an ACTIVE Shopify product when the number of
+      // complete sellable units available from NetSuite is 5 or below.
+      // For combos, netSuiteProductQty() checks every component and returns
+      // the limiting number of complete combos that can be built.
+      const netSuiteQty = netSuiteProductQty(product);
+      if(status === 'active' && netSuiteQty !== null && netSuiteQty <= 5){
         activeOos.push({product, summary});
       }
       if(status === 'draft' && isInStock){
@@ -1140,13 +1153,14 @@
 
     el('auditBody').innerHTML = `
       <table class="audit-table">
-        <thead><tr><th>SKU</th><th>Product</th><th>Shopify</th><th>NetSuite stock</th></tr></thead>
+        <thead><tr><th>SKU</th><th>Product</th><th>Shopify</th><th>Shopify qty</th><th>NetSuite stock</th></tr></thead>
         <tbody>
           ${rows.map(({product,summary})=>`
             <tr>
               <td class="code">${esc(product.sku)}</td>
               <td>${esc(product.title)}</td>
               <td>${shopStatusBadge(product.status)}</td>
+              <td class="qty">${product.shopifyQty==null?'—':fmtNum(product.shopifyQty)}</td>
               <td class="qty">${esc(auditQtyText({product,summary}))}</td>
             </tr>`).join('')}
         </tbody>
