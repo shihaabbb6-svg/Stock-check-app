@@ -259,7 +259,7 @@
   .mode-chooser{
     margin:24px 0 10px;
     display:none;
-    grid-template-columns:1fr 1fr;
+    grid-template-columns:repeat(3,1fr);
     gap:12px;
   }
   .mode-chooser.show{display:grid;}
@@ -483,6 +483,10 @@
       <span class="mode-btn-title">View Mismatches <span class="mode-btn-count" id="mismatchTotal">0</span></span>
       <span class="mode-btn-sub">See Shopify/NetSuite stock and status problems across the full catalog.</span>
     </button>
+    <button class="mode-btn" id="priceModeBtn">
+      <span class="mode-btn-title">Price Check <span class="mode-btn-count" id="priceMismatchTotal">0</span></span>
+      <span class="mode-btn-sub">Compare NetSuite Base Price with Shopify Compare At Price.</span>
+    </button>
   </div>
 
   <div class="filter-bar" id="filterBar">
@@ -504,6 +508,14 @@
       <button class="audit-tab" id="tabDraftStock" data-audit="draft-stock">Draft on Shopify, in stock <span class="audit-count" id="countDraftStock">0</span></button>
     </div>
     <div class="audit-body" id="auditBody"></div>
+  </section>
+
+  <section class="audit" id="pricePanel">
+    <div class="audit-head">
+      <div class="audit-title">NetSuite &amp; Shopify Price Audit</div>
+      <div class="audit-sub">Compares NetSuite Base Price with Shopify Compare At Price. For combo SKUs, component Base Prices are added together using the required quantities.</div>
+    </div>
+    <div class="audit-body" id="priceBody"></div>
   </section>
 
   <button class="panel-toggle" id="panelToggle">
@@ -544,7 +556,7 @@
 
   // Increment this whenever the import logic changes.
   // This prevents old, incorrectly parsed browser data from surviving a new deployment.
-  const DATA_SCHEMA_VERSION = '8-audit-shopify-qty-low-stock';
+  const DATA_SCHEMA_VERSION = '9-price-audit-base-vs-compare-at';
 
   const state = {
     inventory: {},      // upperSku -> {sku, desc, onHand}
@@ -634,6 +646,7 @@
         renderModeChooser();
         renderEmpty();
         renderAudit();
+      renderPriceAudit();
         showToast('App updated — please upload the NetSuite and Shopify files again');
         return;
       }
@@ -656,6 +669,7 @@
     renderModeChooser();
     renderEmpty();
     renderAudit();
+      renderPriceAudit();
   }
 
   async function persistMeta(){
@@ -664,10 +678,16 @@
 
   // ---------- parsing: inventory ----------
   function rebuildInventory(arr){
-    // arr: [[sku, desc, onHand], ...]
+    // arr: [[sku, desc, onHand, basePrice], ...]
     state.inventory = {};
-    arr.forEach(([sku, desc, onHand])=>{
-      state.inventory[String(sku).toUpperCase().trim()] = {sku, desc, onHand: Number(onHand)||0};
+    arr.forEach(([sku, desc, onHand, basePrice])=>{
+      const parsedPrice = basePrice === null || basePrice === undefined || String(basePrice).trim() === '' ? null : Number(basePrice);
+      state.inventory[String(sku).toUpperCase().trim()] = {
+        sku,
+        desc,
+        onHand: Number(onHand)||0,
+        basePrice: Number.isFinite(parsedPrice) ? parsedPrice : null
+      };
     });
   }
 
@@ -677,21 +697,22 @@
 
   function rowsToInventory(rows){
     let headerIdx = -1;
-    let itemCol = -1, descCol = -1, onHandCol = -1;
+    let itemCol = -1, descCol = -1, onHandCol = -1, basePriceCol = -1;
     for(let i=0;i<rows.length;i++){
       const r = rows[i] || [];
       const header = r.map(normalizeHeader);
-      const possibleItem = header.findIndex(h => h === 'item' || h === 'item name' || h === 'item name/number' || h === 'item number' || h === 'sku');
-      const possibleOnHand = header.findIndex(h => h === 'on hand' || h.includes('on hand') || h === 'quantity on hand' || h === 'qty on hand');
+      const possibleItem = header.findIndex(h => h === 'item' || h === 'name' || h === 'item name' || h === 'item name/number' || h === 'item number' || h === 'sku');
+      const possibleOnHand = header.findIndex(h => h === 'total quantity on hand' || h === 'on hand' || h.includes('on hand') || h === 'quantity on hand' || h === 'qty on hand');
       if(possibleItem !== -1 && possibleOnHand !== -1){
         headerIdx = i;
         itemCol = possibleItem;
         onHandCol = possibleOnHand;
         descCol = header.findIndex(h => h === 'description' || h.includes('description'));
+        basePriceCol = header.findIndex(h => h === 'base price' || h.includes('base price'));
         break;
       }
     }
-    if(headerIdx === -1) throw new Error('Could not find Item and On Hand columns in this NetSuite file.');
+    if(headerIdx === -1) throw new Error('Could not find item and stock columns in this NetSuite file.');
     const out = [];
     for(let i=headerIdx+1;i<rows.length;i++){
       const r = rows[i] || [];
@@ -700,10 +721,22 @@
       const skuRaw = String(rawItem).trim();
       if(!skuRaw || skuRaw.toLowerCase() === 'total') continue;
       const desc = descCol !== -1 && r[descCol] != null ? String(r[descCol]).trim() : '';
+
       const rawQty = r[onHandCol];
       const cleanedQty = typeof rawQty === 'string' ? rawQty.replace(/,/g,'').trim() : rawQty;
       const onHand = Number(cleanedQty);
-      out.push([skuRaw, desc, isNaN(onHand) ? 0 : onHand]);
+
+      let basePrice = null;
+      if(basePriceCol !== -1){
+        const rawPrice = r[basePriceCol];
+        if(rawPrice !== null && rawPrice !== undefined && String(rawPrice).trim() !== ''){
+          const cleanedPrice = typeof rawPrice === 'string' ? rawPrice.replace(/,/g,'').trim() : rawPrice;
+          const n = Number(cleanedPrice);
+          if(Number.isFinite(n)) basePrice = n;
+        }
+      }
+
+      out.push([skuRaw, desc, isNaN(onHand) ? 0 : onHand, basePrice]);
     }
     return out;
   }
@@ -818,6 +851,7 @@
       showToast('Inventory updated — ' + arr.length.toLocaleString() + ' SKUs loaded');
       rerunSearch();
       renderAudit();
+      renderPriceAudit();
     }catch(e){
       showToast('Could not read file: ' + e.message);
     }finally{
@@ -888,7 +922,12 @@
       const shopQtyNum = Number(String(shopQtyRaw).replace(/,/g,'').trim());
       const shopifyQty = Number.isFinite(shopQtyNum) ? shopQtyNum : null;
 
-      out.push({ sku, title: title || handle || sku, handle: handle || lastHandle, status, combo, shopifyQty });
+      const compareAtCandidates = [r['Variant Compare At Price'], r['Compare At Price'], r['Compare At Price / Kuwait']];
+      const compareAtRaw = compareAtCandidates.find(v => v !== null && v !== undefined && String(v).trim() !== '');
+      const compareAtNum = compareAtRaw === undefined ? NaN : Number(String(compareAtRaw).replace(/,/g,'').trim());
+      const compareAtPrice = Number.isFinite(compareAtNum) ? compareAtNum : null;
+
+      out.push({ sku, title: title || handle || sku, handle: handle || lastHandle, status, combo, shopifyQty, compareAtPrice });
     });
     return out;
   }
@@ -911,6 +950,7 @@
       showToast('Catalog updated — ' + arr.length.toLocaleString() + ' SKUs loaded');
       rerunSearch();
       renderAudit();
+      renderPriceAudit();
     }catch(e){
       showToast('Could not read file: ' + e.message);
     }finally{
@@ -1095,6 +1135,102 @@
     return `NetSuite qty: ${qty==null?'?':fmtNum(qty)} · ${componentText}`;
   }
 
+  function roundPrice(n){
+    return Math.round((Number(n) + Number.EPSILON) * 1000) / 1000;
+  }
+
+  function fmtPrice(n){
+    return Number(n).toLocaleString(undefined,{minimumFractionDigits:3,maximumFractionDigits:3}) + ' KD';
+  }
+
+  function netSuitePriceSummary(product){
+    const parts = [];
+    let total = 0;
+    let complete = true;
+
+    product.combo.forEach(([rawCode, rawQty])=>{
+      const code = String(rawCode || '').trim().toUpperCase();
+      const qty = Number(rawQty) || 1;
+      if(code === 'LAB') return;
+
+      const inv = state.inventory[code];
+      const basePrice = inv && inv.basePrice !== null && inv.basePrice !== undefined && String(inv.basePrice).trim() !== '' && Number.isFinite(Number(inv.basePrice)) ? Number(inv.basePrice) : null;
+      if(basePrice === null){
+        complete = false;
+        parts.push({code, qty, basePrice:null, subtotal:null});
+        return;
+      }
+
+      const subtotal = roundPrice(basePrice * qty);
+      total = roundPrice(total + subtotal);
+      parts.push({code, qty, basePrice, subtotal});
+    });
+
+    return {parts, complete: complete && parts.length > 0, total: complete && parts.length > 0 ? roundPrice(total) : null};
+  }
+
+  function buildPriceAuditRows(){
+    const rows = [];
+
+    Object.values(state.shopBySku).forEach(product=>{
+      // Compare only products that actually have a Shopify Compare At Price.
+      if(product.compareAtPrice === null || product.compareAtPrice === undefined) return;
+
+      const priceSummary = netSuitePriceSummary(product);
+      if(!priceSummary.complete){
+        rows.push({product, priceSummary, difference:null, issue:'Missing NetSuite Base Price'});
+        return;
+      }
+
+      const difference = roundPrice(Number(product.compareAtPrice) - priceSummary.total);
+      if(Math.abs(difference) >= 0.001){
+        rows.push({product, priceSummary, difference, issue:'Price mismatch'});
+      }
+    });
+
+    rows.sort((a,b)=>String(a.product.title||a.product.sku).localeCompare(String(b.product.title||b.product.sku)));
+    return rows;
+  }
+
+  function priceBreakdownText(row){
+    return row.priceSummary.parts.map(p=>{
+      if(p.basePrice === null) return `${p.code}: Base Price missing`;
+      if(p.qty > 1) return `${p.code}: ${fmtPrice(p.basePrice)} × ${p.qty} = ${fmtPrice(p.subtotal)}`;
+      return `${p.code}: ${fmtPrice(p.basePrice)}`;
+    }).join(' · ');
+  }
+
+  function renderPriceAudit(){
+    const panel = el('pricePanel');
+    if(!panel) return;
+    const shouldShow = hasBothSources() && state.uiMode === 'price';
+    panel.classList.toggle('show', shouldShow);
+    if(!shouldShow) return;
+
+    const rows = buildPriceAuditRows();
+    if(!rows.length){
+      el('priceBody').innerHTML = `<div class="audit-empty">No price mismatches found.</div>`;
+      return;
+    }
+
+    el('priceBody').innerHTML = `
+      <table class="audit-table">
+        <thead><tr><th>SKU</th><th>Product</th><th>Shopify</th><th>Compare At Price</th><th>NetSuite expected price</th><th>Difference</th><th>Breakdown</th></tr></thead>
+        <tbody>
+          ${rows.map(row=>`
+            <tr>
+              <td class="code">${esc(row.product.sku)}</td>
+              <td>${esc(row.product.title)}</td>
+              <td>${shopStatusBadge(row.product.status)}</td>
+              <td class="qty">${fmtPrice(row.product.compareAtPrice)}</td>
+              <td class="qty">${row.priceSummary.total===null?'—':fmtPrice(row.priceSummary.total)}</td>
+              <td class="qty">${row.difference===null?'—':((row.difference>0?'+':'')+fmtPrice(row.difference))}</td>
+              <td>${esc(priceBreakdownText(row))}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`;
+  }
+
   function hasBothSources(){
     return Object.keys(state.inventory).length > 0 && Object.keys(state.shopBySku).length > 0;
   }
@@ -1109,9 +1245,11 @@
     const audit = buildAuditRows();
     const total = audit.activeOos.length + audit.draftStock.length;
     el('mismatchTotal').textContent = total.toLocaleString();
+    el('priceMismatchTotal').textContent = buildPriceAuditRows().length.toLocaleString();
 
     el('searchModeBtn').classList.toggle('active', state.uiMode === 'search');
     el('auditModeBtn').classList.toggle('active', state.uiMode === 'audit');
+    el('priceModeBtn').classList.toggle('active', state.uiMode === 'price');
   }
 
   function setUiMode(mode){
@@ -1119,11 +1257,19 @@
     renderModeChooser();
 
     const auditPanel = el('auditPanel');
+    const pricePanel = el('pricePanel');
     if(mode === 'audit'){
+      pricePanel.classList.remove('show');
       renderAudit();
+      renderPriceAudit();
       auditPanel.scrollIntoView({behavior:'smooth', block:'start'});
+    }else if(mode === 'price'){
+      auditPanel.classList.remove('show');
+      renderPriceAudit();
+      pricePanel.scrollIntoView({behavior:'smooth', block:'start'});
     }else{
       auditPanel.classList.remove('show');
+      pricePanel.classList.remove('show');
       renderEmpty();
       searchEl.focus();
       searchEl.scrollIntoView({behavior:'smooth', block:'center'});
@@ -1240,6 +1386,7 @@
     if(searchEl.value.length>0 && state.uiMode !== 'search'){
       state.uiMode = 'search';
       el('auditPanel').classList.remove('show');
+      el('pricePanel').classList.remove('show');
       renderModeChooser();
     }
     clearBtn.classList.toggle('show', searchEl.value.length>0);
@@ -1290,11 +1437,13 @@
 
   el('searchModeBtn').addEventListener('click', ()=>setUiMode('search'));
   el('auditModeBtn').addEventListener('click', ()=>setUiMode('audit'));
+  el('priceModeBtn').addEventListener('click', ()=>setUiMode('price'));
 
   document.querySelectorAll('.audit-tab').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       state.auditMode = btn.dataset.audit;
       renderAudit();
+      renderPriceAudit();
     });
   });
 
@@ -1326,6 +1475,7 @@
     renderModeChooser();
     renderEmpty();
     renderAudit();
+      renderPriceAudit();
     showToast('Data cleared');
   });
 
