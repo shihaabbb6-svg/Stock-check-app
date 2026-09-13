@@ -308,6 +308,10 @@
   .audit-tab.active{border-color:var(--amber);color:var(--ink);}
   .audit-count{font-family:'JetBrains Mono',monospace;color:var(--amber);margin-left:5px;}
   .audit-body{padding:0 18px 16px;max-height:520px;overflow:auto;}
+  #pricePanel{width:min(1180px, calc(100vw - 32px));margin-left:50%;transform:translateX(-50%);}
+  #pricePanel .audit-body{max-height:none;overflow-x:auto;overflow-y:visible;}
+  #pricePanel .audit-table{min-width:1050px;}
+  #pricePanel .audit-tabs{padding-top:12px;padding-bottom:12px;}
   .audit-table{width:100%;border-collapse:collapse;font-size:12px;}
   .audit-table th{position:sticky;top:0;background:var(--slate-2);text-align:left;padding:11px 8px;color:var(--ink-dim);border-bottom:1px solid var(--line);font-size:10px;text-transform:uppercase;letter-spacing:.05em;}
   .audit-table td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top;}
@@ -515,6 +519,11 @@
       <div class="audit-title">NetSuite &amp; Shopify Price Audit</div>
       <div class="audit-sub">Compares NetSuite Base Price with Shopify Compare At Price. For combo SKUs, component Base Prices are added together using the required quantities.</div>
     </div>
+    <div class="audit-tabs" id="priceTabs">
+      <button class="audit-tab active" data-price-status="all">All <span class="audit-count" id="priceCountAll">0</span></button>
+      <button class="audit-tab" data-price-status="active">Active <span class="audit-count" id="priceCountActive">0</span></button>
+      <button class="audit-tab" data-price-status="draft">Draft <span class="audit-count" id="priceCountDraft">0</span></button>
+    </div>
     <div class="audit-body" id="priceBody"></div>
   </section>
 
@@ -564,6 +573,7 @@
     shopByComponent: {}, // upperComponentCode -> [product,...]
     meta: {},
     auditMode: 'active-oos',
+    priceStatusFilter: 'all',
     uiMode: null
   };
 
@@ -1207,9 +1217,16 @@
     panel.classList.toggle('show', shouldShow);
     if(!shouldShow) return;
 
-    const rows = buildPriceAuditRows();
+    const allRows = buildPriceAuditRows();
+    const activeCount = allRows.filter(r=>String(r.product.status||'').toLowerCase()==='active').length;
+    const draftCount = allRows.filter(r=>String(r.product.status||'').toLowerCase()==='draft').length;
+    el('priceCountAll').textContent = allRows.length.toLocaleString();
+    el('priceCountActive').textContent = activeCount.toLocaleString();
+    el('priceCountDraft').textContent = draftCount.toLocaleString();
+    document.querySelectorAll('[data-price-status]').forEach(btn=>btn.classList.toggle('active', btn.dataset.priceStatus===state.priceStatusFilter));
+    const rows = state.priceStatusFilter === 'all' ? allRows : allRows.filter(r=>String(r.product.status||'').toLowerCase()===state.priceStatusFilter);
     if(!rows.length){
-      el('priceBody').innerHTML = `<div class="audit-empty">No price mismatches found.</div>`;
+      el('priceBody').innerHTML = `<div class="audit-empty">No price mismatches found for this filter.</div>`;
       return;
     }
 
@@ -1439,10 +1456,16 @@
   el('auditModeBtn').addEventListener('click', ()=>setUiMode('audit'));
   el('priceModeBtn').addEventListener('click', ()=>setUiMode('price'));
 
-  document.querySelectorAll('.audit-tab').forEach(btn=>{
+  document.querySelectorAll('[data-audit]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       state.auditMode = btn.dataset.audit;
       renderAudit();
+    });
+  });
+
+  document.querySelectorAll('[data-price-status]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      state.priceStatusFilter = btn.dataset.priceStatus;
       renderPriceAudit();
     });
   });
