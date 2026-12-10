@@ -317,6 +317,7 @@
   #auditPanel .audit-table th:nth-child(4){width:10%;}
   #auditPanel .audit-table th:nth-child(5){width:15%;}
   
+  #auditPanel .audit-component-qty{margin-top:5px;line-height:1.5;font-size:11px;}
   #auditPanel .sku-unavailable{color:#ff7777;font-weight:700;}
   #auditPanel .audit-sort{margin-left:0;background:var(--slate-3);color:var(--ink);border:1px solid var(--line);padding:8px;border-radius:3px;}
   #auditPanel .audit-table td,#auditPanel .audit-table th{overflow-wrap:anywhere;}
@@ -523,7 +524,7 @@
   <section class="audit" id="auditPanel">
     <div class="audit-head">
       <div class="audit-title">Stock &amp; Shopify Status Audit</div>
-      <div class="audit-sub">Review products whose Shopify status does not match NetSuite stock. Red SKU = insufficient stock. Stock column shows total sellable units only. <span style="color:var(--amber)">Audit v3</span></div>
+      <div class="audit-sub">Review products whose Shopify status does not match NetSuite stock. Red SKU = insufficient stock. Stock column shows total sellable units and individual SKU quantities. <span style="color:var(--amber)">Audit v5</span></div>
     </div>
     <div class="audit-tabs">
       <button class="audit-tab active" id="tabActiveOos" data-audit="active-oos">Active on Shopify, stock ≤ 5 <span class="audit-count" id="countActiveOos">0</span></button>
@@ -1160,6 +1161,15 @@
     }).join('+');
   }
 
+  function auditStockHtml(product){
+    const total = netSuiteProductQty(product);
+    const headline = `NetSuite qty: ${total == null ? '?' : fmtNum(total)}`;
+    const parts = product.combo.map(([code,qty])=>evalComponent(code,qty)).filter(p=>!p.label);
+    if(parts.length <= 1 && product.combo.length <= 1) return headline;
+    const details = parts.map(p=>`${esc(p.code)}: ${p.unknown?'?':fmtNum(p.onHand)} on hand / ${p.qty} needed`).join(' · ');
+    return headline + (details ? ' · ' + details : '');
+  }
+
   function roundPrice(n){
     return Math.round((Number(n) + Number.EPSILON) * 1000) / 1000;
   }
@@ -1372,7 +1382,7 @@
               <td>${esc(product.title)}</td>
               <td>${shopStatusBadge(product.status)}</td>
               <td class="qty">${product.shopifyQty==null?'—':fmtNum(product.shopifyQty)}</td>
-              <td class="qty">${netSuiteProductQty(product) == null ? "—" : fmtNum(netSuiteProductQty(product))}</td>
+              <td class="qty">${auditStockHtml(product)}</td>
             </tr>`).join('')}
         </tbody>
       </table>`;
