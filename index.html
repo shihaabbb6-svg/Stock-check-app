@@ -308,6 +308,16 @@
   .audit-tab.active{border-color:var(--amber);color:var(--ink);}
   .audit-count{font-family:'JetBrains Mono',monospace;color:var(--amber);margin-left:5px;}
   .audit-body{padding:0 18px 16px;max-height:520px;overflow:auto;}
+  #auditPanel{width:min(1400px, calc(100vw - 40px));margin-left:50%;transform:translateX(-50%);}
+  #auditPanel .audit-body{max-height:none;overflow:visible;}
+  #auditPanel .audit-table{table-layout:fixed;}
+  #auditPanel .audit-table th:nth-child(1){width:22%;}
+  #auditPanel .audit-table th:nth-child(2){width:29%;}
+  #auditPanel .audit-table th:nth-child(3){width:12%;}
+  #auditPanel .audit-table th:nth-child(4){width:10%;}
+  #auditPanel .audit-table th:nth-child(5){width:27%;}
+  #auditPanel .audit-table td,#auditPanel .audit-table th{overflow-wrap:anywhere;}
+  @media(max-width:600px){#auditPanel .audit-body{overflow-x:auto;}#auditPanel .audit-table{min-width:680px;}}
   #pricePanel{width:min(1180px, calc(100vw - 32px));margin-left:50%;transform:translateX(-50%);}
   #pricePanel .audit-body{max-height:none;overflow-x:auto;overflow-y:visible;}
   #pricePanel .audit-table{min-width:1050px;}
