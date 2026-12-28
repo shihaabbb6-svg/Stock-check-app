@@ -464,6 +464,7 @@
   .discount-input:focus{border-color:var(--amber);}
   .discounted-price{font-family:'JetBrains Mono',monospace;color:var(--green);font-weight:600;}
 
+#lookupPanel{margin:18px 0} .lookup-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}.lookup-controls input,.lookup-controls select,.lookup-controls button{padding:10px;border:1px solid #ccc;border-radius:6px;background:white;color:#004E59;font:inherit}.lookup-controls input{flex:1;min-width:180px} #lookupResults{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.lookup-card{border:1px solid #ddd;border-radius:10px;padding:12px;background:white;color:#004E59;overflow-wrap:anywhere}.lookup-card img{width:100%;height:180px;object-fit:contain;background:#f6f6f6}.lookup-card p{margin:6px 0;font-size:13px}.lookup-card a{color:inherit}.lookup-placeholder{height:180px;display:grid;place-items:center;background:#f3f3f3;color:#666}#lookupFresh{font-size:13px;color:#a35c00}.mode-btn:disabled{opacity:.5;cursor:not-allowed}
 </style>
 </head>
 <body>
@@ -498,6 +499,7 @@
   </div>
 
   <div class="mode-chooser" id="modeChooser">
+    <button class="mode-btn" id="lookupModeBtn"><span class="mode-btn-title">Inventory Lookup</span><span class="mode-btn-sub">Search products, pictures, stock and details.</span></button>
     <button class="mode-btn" id="searchModeBtn">
       <span class="mode-btn-title">Search Product</span>
       <span class="mode-btn-sub">Check one SKU, its NetSuite stock, combo components and Shopify status.</span>
@@ -512,6 +514,10 @@
     </button>
   </div>
 
+  <section id="lookupPanel" hidden>
+    <div id="lookupFresh"></div><div class="lookup-controls"><input id="lookupQuery" placeholder="Search inventory" type="search"><select id="lookupField"><option value="all">All fields</option><option value="sku">Code</option><option value="desc">Name</option><option value="supplier">Supplier</option></select><select id="lookupCategory"><option value="">All categories</option></select><select id="lookupStock"><option value="">All stock</option><option value="in">In stock</option><option value="out">Out of stock</option></select><select id="lookupSort"><option value="sku">Code</option><option value="desc">Name</option><option value="supplier">Supplier</option><option value="onHand">Stock: low to high</option><option value="basePrice">Price: low to high</option></select></div>
+    <div id="lookupCount"></div><div id="lookupResults"></div><div class="lookup-controls"><button id="lookupPrev">Previous</button><span id="lookupPage"></span><button id="lookupNext">Next</button></div>
+  </section>
   <div class="filter-bar" id="filterBar">
     <span class="filter-label">Filter</span>
     <button class="filter-btn active" data-filter="all">All</button>
@@ -585,7 +591,7 @@
 
   // Increment this whenever the import logic changes.
   // This prevents old, incorrectly parsed browser data from surviving a new deployment.
-  const DATA_SCHEMA_VERSION = '9-price-audit-base-vs-compare-at';
+  const DATA_SCHEMA_VERSION = '10-shared-inventory-lookup';
 
   const state = {
     inventory: {},      // upperSku -> {sku, desc, onHand}
@@ -660,6 +666,14 @@
   }
 
   // ---------- storage ----------
+  function inventoryDB(value, write=false){
+    return new Promise((resolve,reject)=>{
+      const req=indexedDB.open('hg-shared-inventory',1);
+      req.onupgradeneeded=()=>req.result.createObjectStore('data');
+      req.onerror=()=>reject(req.error);
+      req.onsuccess=()=>{const db=req.result; const tx=db.transaction('data',write?'readwrite':'readonly'); const store=tx.objectStore('data'); const op=write?store.put(value,'inventory'):store.get('inventory'); tx.oncomplete=()=>{db.close();resolve(op.result)}; tx.onerror=()=>{db.close();reject(tx.error)}; tx.onabort=()=>{db.close();reject(tx.error)};};
+    });
+  }
   async function loadStored(){
     try{
       const savedVersion = localStorage.getItem('stock-check-schema-version');
@@ -668,24 +682,16 @@
       // and save zero quantities. Never trust that old parsed cache.
       if(savedVersion !== DATA_SCHEMA_VERSION){
         localStorage.removeItem('inventory-items');
-        localStorage.removeItem('shopify-products');
-        localStorage.removeItem('meta-info');
+        await inventoryDB(null,true).catch(()=>{});
       localStorage.removeItem('stock-check-schema-version');
         localStorage.setItem('stock-check-schema-version', DATA_SCHEMA_VERSION);
-        state.meta = {};
-        renderMeta();
-        renderModeChooser();
-        renderEmpty();
-        renderAudit();
-      renderPriceAudit();
-        showToast('App updated — please upload the NetSuite and Shopify files again');
-        return;
+        showToast('App updated — please upload the NetSuite file again');
       }
     }catch(e){}
 
     try{
-      const inv = localStorage.getItem('inventory-items');
-      if(inv) rebuildInventory(JSON.parse(inv));
+      const inv = await inventoryDB();
+      if(inv) rebuildInventory(inv);
     }catch(e){}
     try{
       const shop = localStorage.getItem('shopify-products');
@@ -696,6 +702,7 @@
       if(meta) state.meta = JSON.parse(meta);
     }catch(e){}
 
+    if(!Object.keys(state.inventory).length){delete state.meta.invCount;delete state.meta.invUpdatedAt;delete state.meta.invFileName;}
     renderMeta();
     renderModeChooser();
     renderEmpty();
@@ -711,9 +718,10 @@
   function rebuildInventory(arr){
     // arr: [[sku, desc, onHand, basePrice], ...]
     state.inventory = {};
-    arr.forEach(([sku, desc, onHand, basePrice])=>{
+    arr.forEach(([sku, desc, onHand, basePrice, details = {}])=>{
       const parsedPrice = basePrice === null || basePrice === undefined || String(basePrice).trim() === '' ? null : Number(basePrice);
       state.inventory[String(sku).toUpperCase().trim()] = {
+        ...details,
         sku,
         desc,
         onHand: Number(onHand)||0,
@@ -744,6 +752,9 @@
       }
     }
     if(headerIdx === -1) throw new Error('Could not find item and stock columns in this NetSuite file.');
+    const headers = rows[headerIdx].map(normalizeHeader);
+    const fields = {available:['available to sell','available'], category:['class'], image:['image','image url'], supplier:['vendor name','supplier'], length:['length'], width:['width'], height:['height'], weight:['weight'], country:['manufacturer country']};
+    const cols = Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,headers.findIndex(h=>v.includes(h))]));
     const out = [];
     for(let i=headerIdx+1;i<rows.length;i++){
       const r = rows[i] || [];
@@ -767,7 +778,8 @@
         }
       }
 
-      out.push([skuRaw, desc, isNaN(onHand) ? 0 : onHand, basePrice]);
+      const details = Object.fromEntries(Object.entries(cols).map(([k,c])=>[k,c<0 ? null : r[c] ?? null]));
+      out.push([skuRaw, desc, isNaN(onHand) ? 0 : onHand, basePrice, details]);
     }
     return out;
   }
@@ -870,8 +882,8 @@
         arr = parseInventoryWorkbook(wb);
       }
       if(arr.length === 0) throw new Error('No inventory rows found in this file.');
+      await inventoryDB(arr,true);
       rebuildInventory(arr);
-      localStorage.setItem('inventory-items', JSON.stringify(arr));
       localStorage.setItem('stock-check-schema-version', DATA_SCHEMA_VERSION);
       state.meta.invUpdatedAt = new Date().toISOString();
       state.meta.invCount = arr.length;
@@ -1312,8 +1324,14 @@
     const chooser = el('modeChooser');
     if(!chooser) return;
     const ready = hasBothSources();
-    chooser.classList.toggle('show', ready);
-    if(!ready) return;
+    chooser.classList.add('show');
+    el('auditModeBtn').disabled = !ready; el('priceModeBtn').disabled = !ready;
+    el('lookupModeBtn').classList.toggle('active',state.uiMode==='lookup');
+    el('lookupPanel').hidden=state.uiMode!=='lookup';
+    el('search').closest('.hero').style.display=state.uiMode==='lookup'?'none':'';
+    resultsEl.style.display=state.uiMode==='lookup'?'none':'';
+    if(state.uiMode==='lookup') el('filterBar').classList.remove('show');
+    renderLookup();
 
     const audit = buildAuditRows();
     const total = audit.activeOos.length + audit.draftStock.length;
@@ -1331,7 +1349,9 @@
 
     const auditPanel = el('auditPanel');
     const pricePanel = el('pricePanel');
-    if(mode === 'audit'){
+    if(mode === 'lookup'){
+      auditPanel.classList.remove('show'); pricePanel.classList.remove('show'); el('lookupQuery').focus();
+    }else if(mode === 'audit'){
       pricePanel.classList.remove('show');
       renderAudit();
       renderPriceAudit();
@@ -1552,6 +1572,7 @@
       localStorage.removeItem('meta-info');
       localStorage.removeItem('stock-check-schema-version');
     }catch(e){}
+    await inventoryDB(null,true).catch(()=>showToast('Could not clear saved inventory'));
     state.inventory = {}; state.shopBySku = {}; state.shopByComponent = {}; state.meta = {};
     renderMeta();
     renderModeChooser();
@@ -1561,6 +1582,28 @@
     showToast('Data cleared');
   });
 
+  let lookupPage=0;
+  function imageUrl(raw){try{const u=new URL(String(raw||''),'https://5741787.app.netsuite.com/');return raw && u.protocol==='https:' ? u.href : '';}catch(e){return '';}}
+  function renderLookup(){
+    if(state.uiMode!=='lookup') return;
+    const all=Object.values(state.inventory), cat=el('lookupCategory'), old=cat.value;
+    const cats=[...new Set(all.map(x=>x.category).filter(Boolean))].sort();
+    cat.replaceChildren(new Option('All categories',''),...cats.map(c=>new Option(c,c)));cat.value=cats.includes(old)?old:'';
+    const q=el('lookupQuery').value.trim().toLowerCase().split(/\s+/).filter(Boolean), field=el('lookupField').value, stock=el('lookupStock').value, sort=el('lookupSort').value;
+    const rows=all.filter(x=>{const text=(field==='all'?[x.sku,x.desc,x.supplier].join(' '):String(x[field]??'')).toLowerCase();return q.every(t=>text.includes(t))&&(!cat.value||x.category===cat.value)&&(!stock||(stock==='in'?x.onHand>0:x.onHand<=0));});
+    rows.sort((a,b)=>['onHand','basePrice'].includes(sort)?(a[sort]??Infinity)-(b[sort]??Infinity):String(a[sort]??'').localeCompare(String(b[sort]??''),undefined,{numeric:true}));
+    const pages=Math.max(1,Math.ceil(rows.length/50));lookupPage=Math.min(lookupPage,pages-1);
+    el('lookupCount').textContent=all.length?`${rows.length.toLocaleString()} products`:'Upload a NetSuite file under Manage data sources.';
+    el('lookupFresh').textContent=state.meta.invUpdatedAt&&Date.now()-Date.parse(state.meta.invUpdatedAt)>21600000?'Inventory is over 6 hours old. Please update the NetSuite file.':'';
+    const val=v=>esc(v==null||v===''?'—':String(v));
+    el('lookupResults').innerHTML=rows.slice(lookupPage*50,lookupPage*50+50).map(x=>{const url=imageUrl(x.image);return `<article class="lookup-card">${url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer"><img loading="lazy" src="${esc(url)}" alt="Product image" onerror="this.parentElement.replaceWith(Object.assign(document.createElement('div'),{className:'lookup-placeholder',textContent:'Image unavailable'}))"></a>`:'<div class="lookup-placeholder">No image</div>'}<b>${val(x.sku)}</b> ${copySkuButton(x.sku)}<p>${val(x.desc)}</p><p>On hand: <b>${val(x.onHand)}</b> · Available: <b>${val(x.available)}</b></p><p>Base price: ${x.basePrice==null?'—':fmtPrice(x.basePrice)+' KWD'}</p><p>Supplier: ${val(x.supplier)}</p><p>Category: ${val(x.category)}</p><p>L × W × H: ${val(x.length)} × ${val(x.width)} × ${val(x.height)}</p>${x.weight!=null?`<p>Weight: ${val(x.weight)}</p>`:''}${x.country?`<p>Country: ${val(x.country)}</p>`:''}</article>`}).join('');
+    el('lookupPage').textContent=`Page ${lookupPage+1} of ${pages}`;el('lookupPrev').disabled=lookupPage===0;el('lookupNext').disabled=lookupPage>=pages-1;
+  }
+  el('lookupModeBtn').addEventListener('click',()=>setUiMode('lookup'));
+  for(const id of ['lookupQuery','lookupField','lookupCategory','lookupStock','lookupSort'])el(id).addEventListener(id==='lookupQuery'?'input':'change',()=>{lookupPage=0;renderLookup()});
+  el('lookupPrev').onclick=()=>{lookupPage--;renderLookup()};el('lookupNext').onclick=()=>{lookupPage++;renderLookup()};
+  el('lookupResults').addEventListener('click',e=>{const b=e.target.closest('.copy-sku-btn');if(b)copySkuToClipboard(b.dataset.copySku,b)});
+  setInterval(()=>{if(state.uiMode==='lookup'&&state.meta.invUpdatedAt&&Date.now()-Date.parse(state.meta.invUpdatedAt)>21600000)el('lookupFresh').textContent='Inventory is over 6 hours old. Please update the NetSuite file.'},60000);
   loadStored();
 })();
 </script>
