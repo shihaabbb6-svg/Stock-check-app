@@ -520,7 +520,7 @@
 
   <section id="lookupPanel" hidden>
     <div id="lookupFresh"></div><div class="lookup-controls"><input id="lookupQuery" placeholder="Search inventory" type="search"><select id="lookupField"><option value="all">All fields</option><option value="sku">Code</option><option value="desc">Name</option><option value="supplier">Supplier</option></select><select id="lookupCategory"><option value="">All categories</option></select><select id="lookupStock"><option value="">All stock</option><option value="in">In stock</option><option value="out">Out of stock</option></select><select id="lookupSort"><option value="sku">Code</option><option value="desc">Name</option><option value="supplier">Supplier</option><option value="onHand">Stock: low to high</option><option value="basePrice">Price: low to high</option></select></div>
-    <div id="lookupCount"></div><div id="lookupResults"></div><div class="lookup-controls"><button id="lookupPrev">Previous</button><span id="lookupPage"></span><button id="lookupNext">Next</button></div>
+    <div id="lookupCount"></div><div id="lookupResults"></div><div id="lookupMore" style="padding:16px;text-align:center;color:#004E59" aria-live="polite"></div>
   </section>
   <div class="filter-bar" id="filterBar">
     <span class="filter-label">Filter</span>
@@ -1586,7 +1586,7 @@
     showToast('Data cleared');
   });
 
-  let lookupPage=0;
+  let lookupRows=[], lookupShown=0;
   function imageUrl(raw){try{const u=new URL(String(raw||'').trim(),'https://5741787.app.netsuite.com/');return raw && u.protocol==='https:' ? u.href : '';}catch(e){return '';}}
   function renderLookup(){
     if(state.uiMode!=='lookup') return;
@@ -1596,28 +1596,32 @@
     const q=el('lookupQuery').value.trim().toLowerCase().split(/\s+/).filter(Boolean), field=el('lookupField').value, stock=el('lookupStock').value, sort=el('lookupSort').value;
     const rows=all.filter(x=>{const text=(field==='all'?[x.sku,x.desc,x.supplier].join(' '):String(x[field]??'')).toLowerCase();return q.every(t=>text.includes(t))&&(!cat.value||x.category===cat.value)&&(!stock||(stock==='in'?x.onHand>0:x.onHand<=0));});
     rows.sort((a,b)=>['onHand','basePrice'].includes(sort)?(a[sort]??Infinity)-(b[sort]??Infinity):String(a[sort]??'').localeCompare(String(b[sort]??''),undefined,{numeric:true}));
-    const pages=Math.max(1,Math.ceil(rows.length/50));lookupPage=Math.min(lookupPage,pages-1);
+    lookupRows=rows; lookupShown=0;
     el('lookupCount').textContent=all.length?`${rows.length.toLocaleString()} products`:'Upload a NetSuite file under Manage data sources.';
     el('lookupFresh').textContent=state.meta.invUpdatedAt&&Date.now()-Date.parse(state.meta.invUpdatedAt)>21600000?'Inventory is over 6 hours old. Please update the NetSuite file.':'';
+    el('lookupResults').replaceChildren(); appendLookup();
+  }
+  function appendLookup(){
+    if(state.uiMode!=='lookup')return;
     const val=v=>esc(v==null||v===''?'—':String(v));
-    el('lookupResults').innerHTML=rows.slice(lookupPage*50,lookupPage*50+50).map(x=>{const url=imageUrl(x.image);return `<article class="lookup-card">${url?`<div class="lookup-media"><a class="lookup-preview" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><img loading="lazy" decoding="async" src="${esc(url)}" alt="${val(x.sku)} product image"></a><div class="lookup-fallback" hidden>Preview unavailable. Open the original in NetSuite.</div><div class="lookup-actions"><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View in NetSuite &#8599;</a><button type="button" class="lookup-download" data-url="${esc(url)}" data-sku="${val(x.sku)}">Download Image &#8595;</button></div></div>`:'<span class="lookup-image-missing">No image available</span>'}<b>${val(x.sku)}</b> ${copySkuButton(x.sku)}<p>${val(x.desc)}</p><p>On hand: <b class="${x.onHand>0?'lookup-stock-positive':'lookup-stock-zero'}">${val(x.onHand)}</b> · Available: <b>${val(x.available)}</b></p><p>Base price: ${x.basePrice==null?'—':fmtPrice(x.basePrice)+' KWD'}</p><p>Supplier: ${val(x.supplier)}</p><p>Category: ${val(x.category)}</p><p>L × W × H: ${val(x.length)} × ${val(x.width)} × ${val(x.height)}</p>${x.weight!=null?`<p>Weight: ${val(x.weight)}</p>`:''}${x.country?`<p>Country: ${val(x.country)}</p>`:''}</article>`}).join('');
-    el('lookupPage').textContent=`Page ${lookupPage+1} of ${pages}`;el('lookupPrev').disabled=lookupPage===0;el('lookupNext').disabled=lookupPage>=pages-1;
+    el('lookupResults').insertAdjacentHTML('beforeend',lookupRows.slice(lookupShown,lookupShown+50).map(x=>{const url=imageUrl(x.image);return `<article class="lookup-card">${url?`<div class="lookup-media"><a class="lookup-preview" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><img loading="lazy" decoding="async" src="${esc(url)}" alt="${val(x.sku)} product image"></a><div class="lookup-fallback" hidden>Preview unavailable. Open the original in NetSuite.</div><div class="lookup-actions"><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View in NetSuite &#8599;</a><button type="button" class="lookup-download" data-url="${esc(url)}" data-sku="${val(x.sku)}">Download Image &#8595;</button></div></div>`:''}<b>${val(x.sku)}</b> ${copySkuButton(x.sku)}<p>${val(x.desc)}</p><p>On hand: <b class="${x.onHand>0?'lookup-stock-positive':'lookup-stock-zero'}">${val(x.onHand)}</b> · Available: <b>${val(x.available)}</b></p><p>Base price: ${x.basePrice==null?'—':fmtPrice(x.basePrice)+' KWD'}</p><p>Supplier: ${val(x.supplier)}</p><p>Category: ${val(x.category)}</p><p>L × W × H: ${val(x.length)} × ${val(x.width)} × ${val(x.height)}</p>${x.weight!=null?`<p>Weight: ${val(x.weight)}</p>`:''}${x.country?`<p>Country: ${val(x.country)}</p>`:''}</article>`}).join(''));
+    lookupShown=Math.min(lookupShown+50,lookupRows.length);
+    el('lookupMore').textContent=lookupShown<lookupRows.length?'Scroll for more products':lookupRows.length?'All products loaded':'';
+    if(lookupShown<lookupRows.length && el('lookupMore').getBoundingClientRect().top<innerHeight+300)requestAnimationFrame(appendLookup);
   }
   el('lookupModeBtn').addEventListener('click',()=>setUiMode('lookup'));
-  for(const id of ['lookupQuery','lookupField','lookupCategory','lookupStock','lookupSort'])el(id).addEventListener(id==='lookupQuery'?'input':'change',()=>{lookupPage=0;renderLookup()});
-  el('lookupPrev').onclick=()=>{lookupPage--;renderLookup()};el('lookupNext').onclick=()=>{lookupPage++;renderLookup()};
+  for(const id of ['lookupQuery','lookupField','lookupCategory','lookupStock','lookupSort'])el(id).addEventListener(id==='lookupQuery'?'input':'change',()=>renderLookup());
+  new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)&&lookupShown<lookupRows.length)appendLookup()},{rootMargin:'300px'}).observe(el('lookupMore'));
   el('lookupResults').addEventListener('error',e=>{if(e.target.matches('.lookup-preview img')){const media=e.target.closest('.lookup-media');media.querySelector('.lookup-preview').hidden=true;media.querySelector('.lookup-fallback').hidden=false;}},true);
   el('lookupResults').addEventListener('click',async e=>{
     const b=e.target.closest('.lookup-download');if(!b)return;
     const url=b.dataset.url; b.disabled=true;const label=b.textContent;b.textContent='Downloading...';
-    // Open synchronously so the fallback is not blocked by popup protection.
-    const fallback=window.open('about:blank','_blank');if(fallback)fallback.opener=null;
     try{
       const r=await fetch(url,{credentials:'include'});if(!r.ok)throw Error('Image unavailable');
       const blob=await r.blob();const types={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','image/bmp':'bmp','image/tiff':'tiff','image/avif':'avif','image/svg+xml':'svg'};
       const ext=types[blob.type.toLowerCase()];if(!ext||!blob.size)throw Error('Not a supported image');
-      const objectUrl=URL.createObjectURL(blob);const a=document.createElement('a');a.href=objectUrl;a.download=(b.dataset.sku||'product').replace(/[^a-zA-Z0-9_.-]/g,'_')+'.'+ext;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);if(fallback)fallback.close();showToast('Image download started');
-    }catch(err){if(fallback){fallback.location.href=url;showToast('Direct download unavailable. Save the image in NetSuite.');}else{showToast('Direct download unavailable. Use View in NetSuite to save the image.');}}
+      const objectUrl=URL.createObjectURL(blob);const a=document.createElement('a');a.href=objectUrl;a.download=(b.dataset.sku||'product').replace(/[^a-zA-Z0-9_.-]/g,'_')+'.'+ext;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);showToast('Image download started');
+    }catch(err){showToast('NetSuite blocked direct download. Use View in NetSuite to save the image.');}
     finally{b.disabled=false;b.textContent=label;}
   });
   el('lookupResults').addEventListener('click',e=>{const b=e.target.closest('.copy-sku-btn');if(b)copySkuToClipboard(b.dataset.copySku,b)});
