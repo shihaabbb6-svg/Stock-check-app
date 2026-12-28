@@ -17,9 +17,9 @@
     --slate-3:#0B6571;
     --line:rgba(255,255,255,.17);
     --steel:#0D6C77;
-    --amber:#9BCB0A;
+    --amber:#93D50A;
     --amber-dim:rgba(155,203,10,.18);
-    --green:#9BCB0A;
+    --green:#93D50A;
     --green-dim:rgba(155,203,10,.14);
     --rust:#FF6B4A;
     --rust-dim:rgba(255,107,74,.14);
@@ -465,6 +465,10 @@
   .discounted-price{font-family:'JetBrains Mono',monospace;color:var(--green);font-weight:600;}
 
 #lookupPanel{margin:18px 0} .lookup-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}.lookup-controls input,.lookup-controls select,.lookup-controls button{padding:10px;border:1px solid #ccc;border-radius:6px;background:white;color:#004E59;font:inherit}.lookup-controls input{flex:1;min-width:180px} #lookupResults{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.lookup-card{border:1px solid #ddd;border-radius:10px;padding:12px;background:white;color:#004E59;overflow-wrap:anywhere}.lookup-card img{width:100%;height:180px;object-fit:contain;background:#f6f6f6}.lookup-card p{margin:6px 0;font-size:13px}.lookup-card a{color:inherit}.lookup-placeholder{height:180px;display:grid;place-items:center;background:#f3f3f3;color:#666}#lookupFresh{font-size:13px;color:#a35c00}.mode-btn:disabled{opacity:.5;cursor:not-allowed}
+.lookup-card a.lookup-image-link{display:inline-block;background:#004E59;color:#fff;padding:9px 13px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;margin-bottom:10px}.lookup-image-missing{display:block;color:#777;font-size:12px;margin-bottom:10px}
+
+.lookup-media{margin-bottom:12px}.lookup-preview{display:block;background:#f5f7f7;border-radius:8px;overflow:hidden}.lookup-preview[hidden],.lookup-fallback[hidden]{display:none!important}.lookup-card .lookup-preview img{display:block;width:100%;height:180px;object-fit:contain;background:#f5f7f7}.lookup-fallback{padding:12px;background:#f5f7f7;color:#004E59;font-size:12px;border-radius:6px}.lookup-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.lookup-card .lookup-actions a,.lookup-download{display:inline-flex;align-items:center;justify-content:center;padding:8px 10px;border-radius:6px;font:600 12px inherit;font-family:inherit;font-size:12px;font-weight:600;text-decoration:none;cursor:pointer;margin:0}.lookup-card .lookup-actions a{background:#004E59;color:white;border:1px solid #004E59}.lookup-download{background:#93D50A;color:#004E59;border:1px solid #93D50A}.lookup-download:disabled{opacity:.6;cursor:wait}.lookup-controls input:focus,.lookup-controls select:focus{outline:2px solid #93D50A;outline-offset:1px}.lookup-card{border-color:#d9e4e5}.lookup-stock-positive{color:#004E59;background:#93D50A;padding:2px 5px;border-radius:4px}.lookup-stock-zero{color:#a32121}#lookupFresh{color:#a32121}
+
 </style>
 </head>
 <body>
@@ -1583,7 +1587,7 @@
   });
 
   let lookupPage=0;
-  function imageUrl(raw){try{const u=new URL(String(raw||''),'https://5741787.app.netsuite.com/');return raw && u.protocol==='https:' ? u.href : '';}catch(e){return '';}}
+  function imageUrl(raw){try{const u=new URL(String(raw||'').trim(),'https://5741787.app.netsuite.com/');return raw && u.protocol==='https:' ? u.href : '';}catch(e){return '';}}
   function renderLookup(){
     if(state.uiMode!=='lookup') return;
     const all=Object.values(state.inventory), cat=el('lookupCategory'), old=cat.value;
@@ -1596,12 +1600,26 @@
     el('lookupCount').textContent=all.length?`${rows.length.toLocaleString()} products`:'Upload a NetSuite file under Manage data sources.';
     el('lookupFresh').textContent=state.meta.invUpdatedAt&&Date.now()-Date.parse(state.meta.invUpdatedAt)>21600000?'Inventory is over 6 hours old. Please update the NetSuite file.':'';
     const val=v=>esc(v==null||v===''?'—':String(v));
-    el('lookupResults').innerHTML=rows.slice(lookupPage*50,lookupPage*50+50).map(x=>{const url=imageUrl(x.image);return `<article class="lookup-card">${url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer"><img loading="lazy" src="${esc(url)}" alt="Product image" onerror="this.parentElement.replaceWith(Object.assign(document.createElement('div'),{className:'lookup-placeholder',textContent:'Image unavailable'}))"></a>`:'<div class="lookup-placeholder">No image</div>'}<b>${val(x.sku)}</b> ${copySkuButton(x.sku)}<p>${val(x.desc)}</p><p>On hand: <b>${val(x.onHand)}</b> · Available: <b>${val(x.available)}</b></p><p>Base price: ${x.basePrice==null?'—':fmtPrice(x.basePrice)+' KWD'}</p><p>Supplier: ${val(x.supplier)}</p><p>Category: ${val(x.category)}</p><p>L × W × H: ${val(x.length)} × ${val(x.width)} × ${val(x.height)}</p>${x.weight!=null?`<p>Weight: ${val(x.weight)}</p>`:''}${x.country?`<p>Country: ${val(x.country)}</p>`:''}</article>`}).join('');
+    el('lookupResults').innerHTML=rows.slice(lookupPage*50,lookupPage*50+50).map(x=>{const url=imageUrl(x.image);return `<article class="lookup-card">${url?`<div class="lookup-media"><a class="lookup-preview" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><img loading="lazy" decoding="async" src="${esc(url)}" alt="${val(x.sku)} product image"></a><div class="lookup-fallback" hidden>Preview unavailable. Open the original in NetSuite.</div><div class="lookup-actions"><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">View in NetSuite &#8599;</a><button type="button" class="lookup-download" data-url="${esc(url)}" data-sku="${val(x.sku)}">Download Image &#8595;</button></div></div>`:'<span class="lookup-image-missing">No image available</span>'}<b>${val(x.sku)}</b> ${copySkuButton(x.sku)}<p>${val(x.desc)}</p><p>On hand: <b class="${x.onHand>0?'lookup-stock-positive':'lookup-stock-zero'}">${val(x.onHand)}</b> · Available: <b>${val(x.available)}</b></p><p>Base price: ${x.basePrice==null?'—':fmtPrice(x.basePrice)+' KWD'}</p><p>Supplier: ${val(x.supplier)}</p><p>Category: ${val(x.category)}</p><p>L × W × H: ${val(x.length)} × ${val(x.width)} × ${val(x.height)}</p>${x.weight!=null?`<p>Weight: ${val(x.weight)}</p>`:''}${x.country?`<p>Country: ${val(x.country)}</p>`:''}</article>`}).join('');
     el('lookupPage').textContent=`Page ${lookupPage+1} of ${pages}`;el('lookupPrev').disabled=lookupPage===0;el('lookupNext').disabled=lookupPage>=pages-1;
   }
   el('lookupModeBtn').addEventListener('click',()=>setUiMode('lookup'));
   for(const id of ['lookupQuery','lookupField','lookupCategory','lookupStock','lookupSort'])el(id).addEventListener(id==='lookupQuery'?'input':'change',()=>{lookupPage=0;renderLookup()});
   el('lookupPrev').onclick=()=>{lookupPage--;renderLookup()};el('lookupNext').onclick=()=>{lookupPage++;renderLookup()};
+  el('lookupResults').addEventListener('error',e=>{if(e.target.matches('.lookup-preview img')){const media=e.target.closest('.lookup-media');media.querySelector('.lookup-preview').hidden=true;media.querySelector('.lookup-fallback').hidden=false;}},true);
+  el('lookupResults').addEventListener('click',async e=>{
+    const b=e.target.closest('.lookup-download');if(!b)return;
+    const url=b.dataset.url; b.disabled=true;const label=b.textContent;b.textContent='Downloading...';
+    // Open synchronously so the fallback is not blocked by popup protection.
+    const fallback=window.open('about:blank','_blank');if(fallback)fallback.opener=null;
+    try{
+      const r=await fetch(url,{credentials:'include'});if(!r.ok)throw Error('Image unavailable');
+      const blob=await r.blob();const types={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','image/bmp':'bmp','image/tiff':'tiff','image/avif':'avif','image/svg+xml':'svg'};
+      const ext=types[blob.type.toLowerCase()];if(!ext||!blob.size)throw Error('Not a supported image');
+      const objectUrl=URL.createObjectURL(blob);const a=document.createElement('a');a.href=objectUrl;a.download=(b.dataset.sku||'product').replace(/[^a-zA-Z0-9_.-]/g,'_')+'.'+ext;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(objectUrl),30000);if(fallback)fallback.close();showToast('Image download started');
+    }catch(err){if(fallback){fallback.location.href=url;showToast('Direct download unavailable. Save the image in NetSuite.');}else{showToast('Direct download unavailable. Use View in NetSuite to save the image.');}}
+    finally{b.disabled=false;b.textContent=label;}
+  });
   el('lookupResults').addEventListener('click',e=>{const b=e.target.closest('.copy-sku-btn');if(b)copySkuToClipboard(b.dataset.copySku,b)});
   setInterval(()=>{if(state.uiMode==='lookup'&&state.meta.invUpdatedAt&&Date.now()-Date.parse(state.meta.invUpdatedAt)>21600000)el('lookupFresh').textContent='Inventory is over 6 hours old. Please update the NetSuite file.'},60000);
   loadStored();
