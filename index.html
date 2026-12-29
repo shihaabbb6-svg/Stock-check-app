@@ -35,9 +35,10 @@
     -webkit-font-smoothing:antialiased;
   }
   .wrap{
-    max-width:840px;
+    width:100%;
+    max-width:none;
     margin:0 auto;
-    padding:28px 20px 80px;
+    padding:28px clamp(16px, 2.5vw, 40px) 80px;
   }
 
   /* ---- header ---- */
@@ -259,7 +260,7 @@
   .mode-chooser{
     margin:24px 0 10px;
     display:none;
-    grid-template-columns:repeat(3,1fr);
+    grid-template-columns:repeat(4,minmax(0,1fr));
     gap:12px;
   }
   .mode-chooser.show{display:grid;}
@@ -289,6 +290,7 @@
     color:var(--amber);
     margin-left:6px;
   }
+  @media (max-width:900px){.mode-chooser{grid-template-columns:repeat(2,minmax(0,1fr));}}
   @media (max-width:600px){.mode-chooser{grid-template-columns:1fr;}}
 
   .audit{
@@ -464,7 +466,7 @@
   .discount-input:focus{border-color:var(--amber);}
   .discounted-price{font-family:'JetBrains Mono',monospace;color:var(--green);font-weight:600;}
 
-#lookupPanel{margin:18px 0} .lookup-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}.lookup-controls input,.lookup-controls select,.lookup-controls button{padding:10px;border:1px solid #ccc;border-radius:6px;background:white;color:#004E59;font:inherit}.lookup-controls input{flex:1;min-width:180px} #lookupResults{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}.lookup-card{border:1px solid #ddd;border-radius:10px;padding:12px;background:white;color:#004E59;overflow-wrap:anywhere}.lookup-card img{width:100%;height:180px;object-fit:contain;background:#f6f6f6}.lookup-card p{margin:6px 0;font-size:13px}.lookup-card a{color:inherit}.lookup-placeholder{height:180px;display:grid;place-items:center;background:#f3f3f3;color:#666}#lookupFresh{font-size:13px;color:#a35c00}.mode-btn:disabled{opacity:.5;cursor:not-allowed}
+#lookupPanel{margin:18px 0} .lookup-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}.lookup-controls input,.lookup-controls select,.lookup-controls button{padding:10px;border:1px solid #ccc;border-radius:6px;background:white;color:#004E59;font:inherit}.lookup-controls input{flex:1;min-width:180px} #lookupResults{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:12px}.lookup-card{border:1px solid #ddd;border-radius:10px;padding:12px;background:white;color:#004E59;overflow-wrap:anywhere}.lookup-card img{width:100%;height:180px;object-fit:contain;background:#f6f6f6}.lookup-card p{margin:6px 0;font-size:13px}.lookup-card a{color:inherit}.lookup-placeholder{height:180px;display:grid;place-items:center;background:#f3f3f3;color:#666}#lookupFresh{font-size:13px;color:#a35c00}.mode-btn:disabled{opacity:.5;cursor:not-allowed}
 .lookup-card a.lookup-image-link{display:inline-block;background:#004E59;color:#fff;padding:9px 13px;border-radius:6px;text-decoration:none;font-weight:600;font-size:13px;margin-bottom:10px}.lookup-image-missing{display:block;color:#777;font-size:12px;margin-bottom:10px}
 
 .lookup-media{margin-bottom:12px}.lookup-preview{display:block;background:#f5f7f7;border-radius:8px;overflow:hidden}.lookup-preview[hidden],.lookup-fallback[hidden]{display:none!important}.lookup-card .lookup-preview img{display:block;width:100%;height:180px;object-fit:contain;background:#f5f7f7}.lookup-fallback{padding:12px;background:#f5f7f7;color:#004E59;font-size:12px;border-radius:6px}.lookup-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.lookup-card .lookup-actions a,.lookup-download{display:inline-flex;align-items:center;justify-content:center;padding:8px 10px;border-radius:6px;font:600 12px inherit;font-family:inherit;font-size:12px;font-weight:600;text-decoration:none;cursor:pointer;margin:0}.lookup-card .lookup-actions a{background:#004E59;color:white;border:1px solid #004E59}.lookup-download{background:#93D50A;color:#004E59;border:1px solid #93D50A}.lookup-download:disabled{opacity:.6;cursor:wait}.lookup-controls input:focus,.lookup-controls select:focus{outline:2px solid #93D50A;outline-offset:1px}.lookup-card{border-color:#d9e4e5}.lookup-stock-positive{color:#004E59;background:#93D50A;padding:2px 5px;border-radius:4px}.lookup-stock-zero{color:#a32121}#lookupFresh{color:#a32121}
